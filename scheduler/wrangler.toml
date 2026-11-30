@@ -2,10 +2,16 @@ name = "news-daily-scheduler"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 
-# Cloudflare Cron Triggers 按 UTC 计时：11:47 UTC = 19:47 北京时间。
-# 提前 3 分钟触发，给 workflow 留出 6 分钟轮询央视网当日页面的窗口。
+# Cloudflare Cron Triggers 按 UTC 计时：
+#   11:35 UTC = 19:35 北京
+#   12:05 UTC = 20:05 北京
+#   12:35 UTC = 20:35 北京
+# 一天触发三次，每次触发后 workflow 内部会自己轮询「等联播播完」；
+# 由于同一 workflow 的运行被 concurrency 串行化，多个触发点等价于
+# 「从 19:35 起一直轮询到当晚收尾」，任何一次触发都不会造成重复推送
+# （幂等锚点：state/delivered.json + 归档 HTML 内嵌标记）。
 [triggers]
-crons = ["47 11 * * *"]
+crons = ["35 11 * * *", "5 12 * * *", "35 12 * * *"]
 
 # 需要设置的密钥（不要在文件里写明文）：
 #   npx wrangler secret put GH_TOKEN
