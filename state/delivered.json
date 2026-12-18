@@ -450,12 +450,12 @@
     },
     "2026-12-18": {
       "status": "sent",
-      "count": 15,
+      "count": 16,
       "complete": true,
-      "fingerprint": "4445d9fdc0918a45",
+      "fingerprint": "c2a6eb83e46cf1eb",
       "at": "2026-12-18T19:48:53+08:00",
       "note": "联播已播完：整期视频已上线，15 条已稳定 120s"
     }
   },
-  "updated_at": "2026-12-18T19:48:53+08:00"
+  "updated_at": "2026-12-18T20:16:49+08:00"
 }
