@@ -325,51 +325,173 @@ def read_html_marker(path):
 
 
 # ---------- 渲染 ----------
+# 视觉规范：Apple HIG。语义色（浅/深两套）、Dynamic Type 字号层级、44px 点击目标、
+# Liquid Glass 只用于顶部导航层、弹簧式按压反馈；无障碍 media query 直接写进交付物。
+# 性能：CSS 内联、零外部资源、零 JavaScript —— 首屏不产生任何额外网络请求。
 
-def render_day_html(target, full_link, items, delivered_at=None):
+BASE_CSS = """:root{color-scheme:light dark;--bg:#fff;--bg2:#f2f2f7;--surface:#fff;--label:#000;--label2:#5f5f66;--label3:#8e8e93;--sep:rgba(60,60,67,.18);--blue:#007aff;--link:#0062cc;--fill:rgba(120,120,128,.14);--glass:rgba(255,255,255,.72);--gloss:rgba(255,255,255,.55);--shadow:0 1px 2px rgba(0,0,0,.05),0 10px 30px rgba(0,0,0,.05)}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--bg2:#1c1c1e;--surface:#1c1c1e;--label:#fff;--label2:#a7a7ae;--label3:#8e8e93;--sep:rgba(84,84,88,.6);--blue:#0a84ff;--link:#0a84ff;--fill:rgba(120,120,128,.26);--glass:rgba(28,28,30,.76);--gloss:rgba(255,255,255,.12);--shadow:0 1px 2px rgba(0,0,0,.5),0 10px 30px rgba(0,0,0,.35)}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--label);font:400 17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;padding:0 max(20px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+.wrap{max-width:680px;margin:0 auto}
+.skip{position:absolute;left:-999px;top:0;z-index:99;background:var(--surface);color:var(--link);padding:12px 16px;border-radius:0 0 12px 0}
+.skip:focus{left:0;top:0}
+a:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:6px}
+.topbar{position:sticky;top:0;z-index:10;background:var(--glass);backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);border-bottom:1px solid var(--sep);box-shadow:inset 0 1px 0 var(--gloss)}
+.topbar .wrap{min-height:56px;display:flex;align-items:center;gap:12px;padding-top:env(safe-area-inset-top)}
+.topbar a,.topbar .brand{font-size:15px;font-weight:600;color:var(--label);text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+.topbar .brand{margin-right:auto;letter-spacing:-.01em}
+.topbar .tag{font-size:12px;font-weight:400;color:var(--label2);font-variant-numeric:tabular-nums}
+.eyebrow{margin:0 0 6px;font-size:13px;line-height:18px;color:var(--label2);font-weight:600;letter-spacing:.06em}
+h1{margin:0;font-size:34px;line-height:41px;letter-spacing:-.02em;font-weight:700}
+.lede{margin:10px 0 0;font-size:17px;line-height:24px;color:var(--label2);max-width:600px}
+.lede strong{color:var(--label);font-variant-numeric:tabular-nums}
+.meta{margin:8px 0 0;font-size:13px;line-height:18px;color:var(--label2)}
+.meta a{color:var(--link);text-decoration:none}
+h2.section{margin:28px 0 10px;font-size:22px;line-height:28px;font-weight:700;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+h2.section span{font-size:13px;line-height:18px;color:var(--label2);font-weight:500;font-variant-numeric:tabular-nums}
+.card{background:var(--surface);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;margin:0;padding:0;list-style:none}
+.card>li{position:relative;content-visibility:auto;contain-intrinsic-size:auto 56px}
+.card>li+li::after{content:"";position:absolute;top:0;left:16px;right:0;height:1px;background:var(--sep)}
+.row{position:relative;display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 16px;color:var(--label);text-decoration:none;transition:transform .32s cubic-bezier(.22,1,.36,1)}
+.row::before{content:"";position:absolute;inset:0;background:var(--fill);opacity:0;transition:opacity .18s ease}
+.row:hover::before{opacity:1}
+.row:active{transform:scale(.97)}
+.row>*{position:relative;z-index:1}
+.chev{width:7px;height:7px;flex:0 0 auto;border-right:1.6px solid var(--label3);border-top:1.6px solid var(--label3);transform:rotate(45deg);margin:0 4px 2px auto}
+.foot{margin:32px 0 0;font-size:12px;line-height:16px;color:var(--label2)}
+.foot p{margin:0}
+"""
+
+
+INDEX_CSS = """.month{margin-top:22px}
+.date{min-width:92px;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.date small{display:block;font-size:13px;font-weight:400;line-height:18px;color:var(--label2);margin-top:2px}
+.count{font-size:13px;color:var(--label2);font-variant-numeric:tabular-nums;white-space:nowrap}
+"""
+
+
+DAY_CSS = """.hero{padding:24px 0 4px}
+.video{position:relative;display:flex;align-items:center;gap:12px;min-height:64px;margin-top:18px;padding:12px 16px;border-radius:14px;background:var(--bg2);color:var(--label);text-decoration:none;transition:transform .32s cubic-bezier(.22,1,.36,1)}
+.video::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--fill);opacity:0;transition:opacity .18s ease}
+.video:hover::before{opacity:1}
+.video:active{transform:scale(.97)}
+.video>*{position:relative;z-index:1}
+.play{width:36px;height:36px;flex:0 0 auto;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:13px;padding-left:2px}
+.video-text{display:flex;flex-direction:column;gap:2px}
+.video-text strong{font-size:17px;line-height:22px;font-weight:600}
+.video-text small{font-size:13px;line-height:18px;color:var(--label2)}
+.num{font-size:13px;line-height:18px;font-variant-numeric:tabular-nums;color:var(--link);font-weight:700;min-width:24px;flex:0 0 auto}
+.item-title{font-size:17px;line-height:22px;font-weight:600;overflow-wrap:anywhere}
+.daynav{display:flex;gap:12px;margin-top:20px}
+.daylink{flex:1;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:14px;background:var(--bg2);color:var(--link);text-decoration:none;font-size:15px;font-weight:600;transition:transform .32s cubic-bezier(.22,1,.36,1)}
+.daylink small{font-size:12px;font-weight:400;color:var(--label2)}
+.daylink:active{transform:scale(.97)}
+.daylink.disabled{color:var(--label3);opacity:.7}
+"""
+
+
+A11Y_CSS = """@media(prefers-reduced-transparency:reduce){.topbar{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.row,.row::before,.video,.video::before,.daylink{transition:none}.row:active,.video:active,.daylink:active{transform:none}}
+@media(prefers-contrast:more){:root{--label2:#000;--label3:#000;--sep:#000;--glass:#fff;--bg2:#fff}.card{border:1px solid var(--sep)}.card>li+li::after{height:2px}}
+@media(prefers-color-scheme:dark) and (prefers-contrast:more){:root{--label2:#fff;--label3:#fff;--sep:#fff;--glass:#000;--bg2:#000}}
+"""
+
+
+def _rel_path(from_file, to_file):
+    """从归档页 from_file 出发，计算到 to_file 的相对链接（保留中文路径）。"""
+    rel = os.path.relpath(to_file, start=str(Path(from_file).parent)).replace(os.sep, "/")
+    return urllib.parse.quote(rel, safe="/")
+
+
+def _page_shell(title, description, css_href, body, head_extra=""):
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="description" content="{html_mod.escape(description)}">
+<title>{html_mod.escape(title)}</title>
+{head_extra}<link rel="stylesheet" href="{css_href}"></head><body>
+<a class="skip" href="#main">跳到主要内容</a>
+{body}
+</body></html>"""
+
+
+def render_day_html(target, full_link, items, delivered_at=None,
+                    fingerprint_value=None, nav=None):
     cn = f"{target.year}年{target.month}月{target.day}日"
+    rel_path = f"{target.year}年/{target.month}月/{target.day:02d}.html"
     rows = []
     for i, it in enumerate(items, 1):
         rows.append(
-            f'<li class="item"><span class="num">{i:02d}</span>'
-            f'<a href="{html_mod.escape(it["url"])}" target="_blank">{html_mod.escape(it["title"])}</a></li>'
+            f'<li><a class="row" href="{html_mod.escape(it["url"])}" target="_blank" '
+            f'rel="noopener noreferrer">'
+            f'<span class="num" aria-hidden="true">{i:02d}</span>'
+            f'<span class="item-title">{html_mod.escape(it["title"])}</span>'
+            f'<i class="chev" aria-hidden="true"></i></a></li>'
         )
-    full = (
-        f'<p class="full">完整节目视频: <a href="{html_mod.escape(full_link)}" target="_blank">央视网点播页</a></p>'
-        if full_link else ""
-    )
+    full = ""
+    if full_link:
+        full = (
+            f'<a class="video" href="{html_mod.escape(full_link)}" target="_blank" '
+            f'rel="noopener noreferrer"><span class="play" aria-hidden="true">▶</span>'
+            f'<span class="video-text"><strong>完整节目视频</strong><small>央视网 · 点播页</small></span>'
+            f'<i class="chev" aria-hidden="true"></i></a>'
+        )
+
+    nav_items = []
+    nav = nav or {}
+    for label, key in (("上一天", "older"), ("下一天", "newer")):
+        entry = nav.get(key)
+        if entry:
+            href = _rel_path(rel_path, entry["path"])
+            name = html_mod.escape(entry.get("date_cn", ""))
+            nav_items.append(
+                f'<a class="daylink" href="{href}" aria-label="{label}：{name}">'
+                f'<span>{label}</span><small>{name}</small></a>'
+            )
+        else:
+            nav_items.append(
+                f'<span class="daylink disabled" aria-disabled="true">'
+                f'<span>{label}</span><small>无更多归档</small></span>'
+            )
+    day_nav = f'<nav class="daynav" aria-label="相邻日期">{"".join(nav_items)}</nav>'
+
     metas = [
         f'<meta name="news-daily-date" content="{target:%Y-%m-%d}">',
         f'<meta name="news-daily-count" content="{len(items)}">',
-        f'<meta name="news-daily-fingerprint" content="{fingerprint(items)}">',
+        f'<meta name="news-daily-fingerprint" content="'
+        f'{html_mod.escape(fingerprint_value if fingerprint_value is not None else fingerprint(items))}">',
     ]
     if delivered_at:
         metas.append(f'<meta name="news-daily-delivered" content="{html_mod.escape(delivered_at)}">')
     footer = f"共 {len(items)} 条 · 由 news_daily 自动生成"
     if delivered_at:
         footer += f" · 已推送 {html_mod.escape(delivered_at)}"
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>新闻联播 {cn}</title>
-{chr(10).join(metas)}
-<style>
-body{{font-family:-apple-system,"Microsoft YaHei",sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#222;line-height:1.7}}
-h1{{font-size:22px;border-left:4px solid #c00;padding-left:10px}}
-.meta{{color:#888;font-size:13px;margin-bottom:24px}}
-.full{{background:#f6f6f6;padding:10px 14px;border-radius:6px;font-size:14px}}
-ol{{padding-left:0;list-style:none}}
-.item{{padding:10px 0;border-bottom:1px solid #eee;display:flex;gap:12px;align-items:baseline}}
-.num{{color:#c00;font-weight:700;font-size:14px;min-width:28px}}
-a{{color:#1a5fb4;text-decoration:none}}a:hover{{text-decoration:underline}}
-footer{{margin-top:30px;color:#aaa;font-size:12px}}
-</style></head><body>
-<h1>新闻联播 · {cn}</h1>
-<div class="meta">来源: 央视网 tv.cctv.com/lm/xwlb · 自动整理</div>
+
+    body = f"""<header class="topbar"><div class="wrap">
+<a href="{_rel_path(rel_path, 'index.html')}" aria-label="返回归档主页"><span aria-hidden="true">‹</span> 归档</a>
+<span class="brand">新闻联播</span><span class="tag">文字版</span>
+</div></header>
+<main class="wrap" id="main">
+<div class="hero">
+<p class="eyebrow">每日节目单 · 央视网</p>
+<h1>{cn}</h1>
+<p class="meta">来源：<a href="https://tv.cctv.com/lm/xwlb/" target="_blank" rel="noopener noreferrer">央视网《新闻联播》</a> · 自动整理 · {len(items)} 条</p>
 {full}
-<ol>{chr(10).join(rows)}</ol>
-<footer>{footer}</footer>
-</body></html>"""
+</div>
+<h2 class="section">节目单 <span>{len(items)} 条</span></h2>
+<ol class="card">{"".join(rows)}</ol>
+{day_nav}
+<footer class="foot"><p>{footer}</p></footer>
+</main>"""
+    return _page_shell(f"新闻联播 {cn}", f"{cn}《新闻联播》节目单，共 {len(items)} 条，附央视网视频链接。",
+                       _rel_path(rel_path, "assets/site.css"), body, "\n".join(metas))
+
+
+WEEKDAYS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 
 def collect_entries():
@@ -397,30 +519,125 @@ def _sorted_entries(entries):
     return [entries[k] for k in sorted(entries.keys(), reverse=True)]
 
 
-def render_index_html(entries):
+FOOTER_HTML = ('<footer class="foot"><p>来源：<a href="https://tv.cctv.com/lm/xwlb/" '
+               'target="_blank" rel="noopener noreferrer">央视网《新闻联播》</a> · '
+               '由 news_daily 自动整理</p></footer>')
+
+
+def _day_rows_for_month(entries, year_month):
+    """某月的日期列表行（日页链接）。"""
     rows = []
-    for e in _sorted_entries(entries):
+    for key in sorted(entries, reverse=True):
+        if not key.startswith(year_month + "-"):
+            continue
+        entry = entries[key]
+        day = int(key[8:10])
+        weekday = WEEKDAYS[datetime.strptime(key, "%Y-%m-%d").weekday()]
+        name = html_mod.escape(entry["date_cn"])
         rows.append(
-            f'<tr><td><a href="./{urllib.parse.quote(e["path"], safe="/")}">{html_mod.escape(e["date_cn"])}</a></td>'
-            f'<td style="text-align:center">{e["count"]} 条</td></tr>'
+            f'<li><a class="row" href="./{urllib.parse.quote(entry["path"], safe="/")}" '
+            f'aria-label="查看 {name}，共 {entry["count"]} 条">'
+            f'<span class="date">{int(year_month[5:7])}月{day}日<small>{weekday}</small></span>'
+            f'<span class="count">{entry["count"]} 条</span>'
+            f'<i class="chev" aria-hidden="true"></i></a></li>'
         )
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>每日新闻联播文字版归档</title>
-<style>
-body{{font-family:-apple-system,"Microsoft YaHei",sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#222}}
-h1{{font-size:22px;border-left:4px solid #c00;padding-left:10px}}
-table{{width:100%;border-collapse:collapse;margin-top:20px}}
-td{{padding:10px 8px;border-bottom:1px solid #eee}}
-a{{color:#1a5fb4;text-decoration:none}}
-.meta{{color:#888;font-size:13px}}
-</style></head><body>
-<h1>每日新闻联播文字版归档</h1>
-<div class="meta">来源: 央视网 · 每日自动更新 · 共 {len(entries)} 期</div>
-<table><thead><tr><th>日期</th><th style="width:100px;text-align:center">条数</th></tr></thead>
-<tbody>{chr(10).join(rows)}</tbody></table>
-</body></html>"""
+    return rows
+
+
+def render_index_html(entries):
+    """主页：最近一个月 + 年份入口；不再把上千期塞进一个页面。"""
+    latest_month = max(entries)[:7]
+    year, mo = latest_month.split("-")
+    years = {}
+    for key in entries:
+        years[key[:4]] = years.get(key[:4], 0) + 1
+    year_rows = []
+    for y in sorted(years, reverse=True):
+        year_rows.append(
+            f'<li><a class="row" href="./archive-{y}.html" aria-label="浏览 {y} 年，共 {years[y]} 期">'
+            f'<span class="date">{y} 年<small>{years[y]} 期</small></span>'
+            f'<i class="chev" aria-hidden="true"></i></a></li>'
+        )
+    body = f"""<header class="topbar"><div class="wrap">
+<span class="brand">新闻联播 · 归档</span><span class="tag">每日更新</span>
+</div></header>
+<main class="wrap" id="main">
+<div class="hero">
+<p class="eyebrow">CCTV · 每日文字版</p>
+<h1>新闻联播归档</h1>
+<p class="lede">已收录 <strong>{len(entries)}</strong> 期，按年份或月份浏览每日节目单与央视网视频链接。</p>
+</div>
+<h2 class="section">最近更新 <span>{year} 年 {int(mo)} 月</span></h2>
+<ol class="card">{"".join(_day_rows_for_month(entries, latest_month))}</ol>
+<h2 class="section">按年份浏览 <span>{len(years)} 个年份</span></h2>
+<ol class="card">{"".join(year_rows)}</ol>
+{FOOTER_HTML}
+</main>"""
+    return _page_shell("新闻联播归档 · 每日文字版",
+                       f"每日《新闻联播》文字版归档，共 {len(entries)} 期。",
+                       "./assets/site.css", body)
+
+
+def render_year_html(entries, year):
+    months = {}
+    for key in entries:
+        if key.startswith(year + "-"):
+            months[key[5:7]] = months.get(key[5:7], 0) + 1
+    rows = []
+    for mo in sorted(months, reverse=True):
+        rows.append(
+            f'<li><a class="row" href="./archive-{year}-{mo}.html" '
+            f'aria-label="浏览 {year} 年 {int(mo)} 月，共 {months[mo]} 期">'
+            f'<span class="date">{int(mo)} 月<small>{months[mo]} 期</small></span>'
+            f'<i class="chev" aria-hidden="true"></i></a></li>'
+        )
+    body = f"""<header class="topbar"><div class="wrap">
+<a href="./index.html" aria-label="返回归档主页"><span aria-hidden="true">‹</span> 归档</a>
+<span class="brand">{year} 年归档</span><span class="tag">{sum(months.values())} 期</span>
+</div></header>
+<main class="wrap" id="main">
+<div class="hero">
+<p class="eyebrow">按月份浏览</p>
+<h1>{year} 年归档</h1>
+<p class="lede">全年共 <strong>{sum(months.values())}</strong> 期，选择月份查看每日节目单。</p>
+</div>
+<ol class="card">{"".join(rows)}</ol>
+{FOOTER_HTML}
+</main>"""
+    return _page_shell(f"{year} 年新闻联播归档", f"{year} 年《新闻联播》文字版归档，共 {sum(months.values())} 期。",
+                       "./assets/site.css", body)
+
+
+def render_month_html(entries, year, month):
+    year_month = f"{year}-{month}"
+    rows = _day_rows_for_month(entries, year_month)
+    body = f"""<header class="topbar"><div class="wrap">
+<a href="./archive-{year}.html" aria-label="返回 {year} 年归档"><span aria-hidden="true">‹</span> {year} 年</a>
+<span class="brand">{year} 年 {int(month)} 月</span><span class="tag">{len(rows)} 期</span>
+</div></header>
+<main class="wrap" id="main">
+<div class="hero">
+<p class="eyebrow">每日节目单</p>
+<h1>{year} 年 {int(month)} 月</h1>
+<p class="lede">本月共 <strong>{len(rows)}</strong> 期。</p>
+</div>
+<ol class="card">{"".join(rows)}</ol>
+{FOOTER_HTML}
+</main>"""
+    return _page_shell(f"{year} 年 {int(month)} 月新闻联播归档",
+                       f"{year} 年 {int(month)} 月《新闻联播》文字版归档。",
+                       "./assets/site.css", body)
+
+
+def rebuild_indexes(entries):
+    """重建主页、年份页与月份页，避免单个索引膨胀到数百 KB。"""
+    (REPO_ROOT / "index.html").write_text(render_index_html(entries), encoding="utf-8")
+    for year in {key[:4] for key in entries}:
+        (REPO_ROOT / f"archive-{year}.html").write_text(
+            render_year_html(entries, year), encoding="utf-8")
+    for key in {key[:7] for key in entries}:
+        (REPO_ROOT / f"archive-{key}.html").write_text(
+            render_month_html(entries, key[:4], key[5:7]), encoding="utf-8")
 
 
 def extract_extra_sections(old_md):
@@ -461,10 +678,6 @@ def write_archive(target, full_link, items, delivered_at=None):
     rel_path = f"{target.year}年/{target.month}月/{target.day:02d}.html"
     day_file = REPO_ROOT / rel_path
     day_file.parent.mkdir(parents=True, exist_ok=True)
-    day_file.write_text(
-        render_day_html(target, full_link, items, delivered_at=delivered_at),
-        encoding="utf-8",
-    )
 
     entries = collect_entries()
     entries[key] = {
@@ -472,7 +685,19 @@ def write_archive(target, full_link, items, delivered_at=None):
         "path": rel_path,
         "count": len(items),
     }
-    (REPO_ROOT / "index.html").write_text(render_index_html(entries), encoding="utf-8")
+    ordered = _sorted_entries(entries)
+    idx = next((i for i, e in enumerate(ordered) if e["path"] == rel_path), -1)
+    nav = {}
+    if idx > 0:
+        nav["newer"] = ordered[idx - 1]
+    if 0 <= idx < len(ordered) - 1:
+        nav["older"] = ordered[idx + 1]
+    day_file.write_text(
+        render_day_html(target, full_link, items, delivered_at=delivered_at, nav=nav),
+        encoding="utf-8",
+    )
+
+    rebuild_indexes(entries)
 
     readme_path = REPO_ROOT / "README.md"
     extra = extract_extra_sections(
