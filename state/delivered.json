@@ -474,12 +474,12 @@
     },
     "2026-12-21": {
       "status": "sent",
-      "count": 13,
+      "count": 14,
       "complete": true,
-      "fingerprint": "7dc2752ba760a6de",
+      "fingerprint": "4c5841d92e71afe6",
       "at": "2026-12-21T19:56:54+08:00",
       "note": "联播已播完：整期视频已上线，13 条已稳定 121s"
     }
   },
-  "updated_at": "2026-12-21T19:56:54+08:00"
+  "updated_at": "2026-12-21T21:48:51+08:00"
 }
