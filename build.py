@@ -22,6 +22,7 @@
 """
 
 import base64
+import calendar
 import hashlib
 import hmac
 import html as html_mod
@@ -33,7 +34,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent
@@ -404,6 +405,22 @@ def _rel_path(from_file, to_file):
     return urllib.parse.quote(rel, safe="/")
 
 
+def _link(from_file, to_file):
+    """站内链接：同目录/子目录补 ./，上级目录直接返回 ../，兼容任意层级。"""
+    rel = _rel_path(from_file, to_file)
+    return rel if rel.startswith("../") else "./" + rel
+
+
+def year_index_path(year):
+    """年份索引页放在对应年份目录内。"""
+    return f"{year}年/archive-{year}.html"
+
+
+def month_index_path(year, month):
+    """月份索引页放在对应年份目录内。"""
+    return f"{year}年/archive-{year}-{month}.html"
+
+
 def _page_shell(title, description, css_href, body, head_extra=""):
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8">
@@ -524,40 +541,63 @@ FOOTER_HTML = ('<footer class="foot"><p>来源：<a href="https://tv.cctv.com/lm
                '由 news_daily 自动整理</p></footer>')
 
 
-def _day_rows_for_month(entries, year_month):
-    """某月的日期列表行（日页链接）。"""
-    rows = []
-    for key in sorted(entries, reverse=True):
-        if not key.startswith(year_month + "-"):
-            continue
-        entry = entries[key]
-        day = int(key[8:10])
-        weekday = WEEKDAYS[datetime.strptime(key, "%Y-%m-%d").weekday()]
-        name = html_mod.escape(entry["date_cn"])
-        rows.append(
-            f'<li><a class="row" href="./{urllib.parse.quote(entry["path"], safe="/")}" '
-            f'aria-label="查看 {name}，共 {entry["count"]} 条">'
-            f'<span class="date">{int(year_month[5:7])}月{day}日<small>{weekday}</small></span>'
-            f'<span class="count">{entry["count"]} 条</span>'
-            f'<i class="chev" aria-hidden="true"></i></a></li>'
-        )
-    return rows
+CAL_WEEKDAYS = ("一", "二", "三", "四", "五", "六", "日")
 
 
-def render_index_html(entries):
-    """主页：最近一个月 + 年份入口；不再把上千期塞进一个页面。"""
-    latest_month = max(entries)[:7]
-    year, mo = latest_month.split("-")
+def _year_pills_html(entries, from_file, active_year=None, mark_page=False):
+    """年份胶囊切换条：主页「按年份浏览」与年份页共用同一套控件。"""
     years = {}
     for key in entries:
         years[key[:4]] = years.get(key[:4], 0) + 1
-    year_rows = []
+    pills = []
     for y in sorted(years, reverse=True):
-        year_rows.append(
-            f'<li><a class="row" href="./archive-{y}.html" aria-label="浏览 {y} 年，共 {years[y]} 期">'
-            f'<span class="date">{y} 年<small>{years[y]} 期</small></span>'
-            f'<i class="chev" aria-hidden="true"></i></a></li>'
+        label = f"浏览 {y} 年，共 {years[y]} 期"
+        cls = ' class="is-current"' if y == active_year else ""
+        cur = ' aria-current="page"' if (mark_page and y == active_year) else ""
+        pills.append(
+            f'<a href="{_link(from_file, year_index_path(y))}" '
+            f'aria-label="{label}" title="{label}"{cls}{cur}>{int(y)} 年</a>'
         )
+    aria = "切换年份" if mark_page else "按年份浏览"
+    return f'<nav class="ycal-years" aria-label="{aria}">{"".join(pills)}</nav>'
+
+
+def _calendar_html(entries, year, month, from_file):
+    """某月的日历网格（周一为首列）：有归档的日期可点并标出条数，最新一天高亮。"""
+    y, mo = int(year), int(month)
+    days_in_month = calendar.monthrange(y, mo)[1]
+    latest_key = max(entries) if entries else ""
+    lead = date(y, mo, 1).weekday()  # 周一 = 0
+    cells = ['<span class="cal-cell pad" aria-hidden="true"></span>'] * lead
+    for day in range(1, days_in_month + 1):
+        key = f"{year}-{month}-{day:02d}"
+        entry = entries.get(key)
+        num = f'<span class="cal-num">{day}</span>'
+        if entry:
+            cls = "cal-cell day has"
+            if key == latest_key:
+                cls += " latest"
+            name = html_mod.escape(entry["date_cn"])
+            cells.append(
+                f'<a class="{cls}" href="{_link(from_file, entry["path"])}" '
+                f'aria-label="查看 {name}，共 {entry["count"]} 条">'
+                f'{num}<span class="cal-count">{entry["count"]}条</span></a>'
+            )
+        else:
+            cells.append(f'<span class="cal-cell day empty" aria-hidden="true">{num}</span>')
+    tail = (7 - (lead + days_in_month) % 7) % 7
+    cells += ['<span class="cal-cell pad" aria-hidden="true"></span>'] * tail
+    weekdays = "".join(f"<span>{w}</span>" for w in CAL_WEEKDAYS)
+    return (f'<div class="cal" role="group" aria-label="{y} 年 {mo} 月日历">'
+            f'<div class="cal-weekdays" aria-hidden="true">{weekdays}</div>'
+            f'<div class="cal-grid">{"".join(cells)}</div></div>')
+
+
+def render_index_html(entries):
+    """主页：最近一个月的日历 + 年份入口；不再把上千期塞进一个页面。"""
+    latest_month = max(entries)[:7]
+    year, mo = latest_month.split("-")
+    years = {key[:4] for key in entries}
     body = f"""<header class="topbar"><div class="wrap">
 <span class="brand">新闻联播 · 归档</span><span class="tag">每日更新</span>
 </div></header>
@@ -568,76 +608,120 @@ def render_index_html(entries):
 <p class="lede">已收录 <strong>{len(entries)}</strong> 期，按年份或月份浏览每日节目单与央视网视频链接。</p>
 </div>
 <h2 class="section">最近更新 <span>{year} 年 {int(mo)} 月</span></h2>
-<ol class="card">{"".join(_day_rows_for_month(entries, latest_month))}</ol>
+{_calendar_html(entries, year, mo, "index.html")}
 <h2 class="section">按年份浏览 <span>{len(years)} 个年份</span></h2>
-<ol class="card">{"".join(year_rows)}</ol>
+{_year_pills_html(entries, "index.html", active_year=year)}
 {FOOTER_HTML}
 </main>"""
     return _page_shell("新闻联播归档 · 每日文字版",
                        f"每日《新闻联播》文字版归档，共 {len(entries)} 期。",
-                       "./assets/site.css", body)
+                       _link("index.html", "assets/site.css"), body)
+
+
+def _mini_month_html(entries, year, month, from_file, latest_key):
+    """年视图中的单月缩略日历：日期可直达日页，月份标题可进月页。"""
+    y, mo = int(year), int(month)
+    month_key = f"{year}-{month}"
+    days_in_month = calendar.monthrange(y, mo)[1]
+    count = sum(1 for k in entries if k.startswith(month_key + "-"))
+    lead = date(y, mo, 1).weekday()
+    cells = ['<span class="ym-day pad" aria-hidden="true"></span>'] * lead
+    for day in range(1, days_in_month + 1):
+        key = f"{month_key}-{day:02d}"
+        entry = entries.get(key)
+        if entry:
+            cls = "ym-day has"
+            if key == latest_key:
+                cls += " latest"
+            name = html_mod.escape(entry["date_cn"])
+            cells.append(
+                f'<a class="{cls}" href="{_link(from_file, entry["path"])}" '
+                f'aria-label="查看 {name}，共 {entry["count"]} 条">{day}</a>'
+            )
+        else:
+            cells.append(f'<span class="ym-day empty" aria-hidden="true">{day}</span>')
+    tail = (7 - (lead + days_in_month) % 7) % 7
+    cells += ['<span class="ym-day pad" aria-hidden="true"></span>'] * tail
+    weekdays = "".join(f"<span>{w}</span>" for w in CAL_WEEKDAYS)
+    return (
+        f'<section class="ym" aria-label="{y} 年 {mo} 月，共 {count} 期">'
+        f'<a class="ym-head" href="{_link(from_file, month_index_path(year, month))}" '
+        f'aria-label="浏览 {y} 年 {mo} 月，共 {count} 期">'
+        f'<strong>{mo} 月</strong><small>{count} 期</small></a>'
+        f'<div class="ym-weekdays" aria-hidden="true">{weekdays}</div>'
+        f'<div class="ym-days">{"".join(cells)}</div></section>'
+    )
+
+
+def _year_calendar_html(entries, year, from_file):
+    """年份页：年度切换 + 12 个月缩略日历（Apple 日历年视图）。"""
+    latest_key = max(entries) if entries else ""
+    months = "".join(
+        _mini_month_html(entries, year, f"{m:02d}", from_file, latest_key)
+        for m in range(12, 0, -1)
+    )
+    return (_year_pills_html(entries, from_file, active_year=year, mark_page=True)
+            + f'<div class="ycal-grid">{months}</div>')
 
 
 def render_year_html(entries, year):
+    self_path = year_index_path(year)
     months = {}
     for key in entries:
         if key.startswith(year + "-"):
             months[key[5:7]] = months.get(key[5:7], 0) + 1
-    rows = []
-    for mo in sorted(months, reverse=True):
-        rows.append(
-            f'<li><a class="row" href="./archive-{year}-{mo}.html" '
-            f'aria-label="浏览 {year} 年 {int(mo)} 月，共 {months[mo]} 期">'
-            f'<span class="date">{int(mo)} 月<small>{months[mo]} 期</small></span>'
-            f'<i class="chev" aria-hidden="true"></i></a></li>'
-        )
     body = f"""<header class="topbar"><div class="wrap">
-<a href="./index.html" aria-label="返回归档主页"><span aria-hidden="true">‹</span> 归档</a>
+<a href="{_link(self_path, "index.html")}" aria-label="返回归档主页"><span aria-hidden="true">‹</span> 归档</a>
 <span class="brand">{year} 年归档</span><span class="tag">{sum(months.values())} 期</span>
 </div></header>
 <main class="wrap" id="main">
 <div class="hero">
-<p class="eyebrow">按月份浏览</p>
+<p class="eyebrow">按日历浏览</p>
 <h1>{year} 年归档</h1>
-<p class="lede">全年共 <strong>{sum(months.values())}</strong> 期，选择月份查看每日节目单。</p>
+<p class="lede">全年共 <strong>{sum(months.values())}</strong> 期，点选月份或日期查看每日节目单。</p>
 </div>
-<ol class="card">{"".join(rows)}</ol>
+{_year_calendar_html(entries, year, self_path)}
 {FOOTER_HTML}
 </main>"""
     return _page_shell(f"{year} 年新闻联播归档", f"{year} 年《新闻联播》文字版归档，共 {sum(months.values())} 期。",
-                       "./assets/site.css", body)
+                       _link(self_path, "assets/site.css"), body)
 
 
 def render_month_html(entries, year, month):
+    self_path = month_index_path(year, month)
     year_month = f"{year}-{month}"
-    rows = _day_rows_for_month(entries, year_month)
+    count = sum(1 for key in entries if key.startswith(year_month + "-"))
     body = f"""<header class="topbar"><div class="wrap">
-<a href="./archive-{year}.html" aria-label="返回 {year} 年归档"><span aria-hidden="true">‹</span> {year} 年</a>
-<span class="brand">{year} 年 {int(month)} 月</span><span class="tag">{len(rows)} 期</span>
+<a href="{_link(self_path, year_index_path(year))}" aria-label="返回 {year} 年归档"><span aria-hidden="true">‹</span> {year} 年</a>
+<span class="brand">{year} 年 {int(month)} 月</span><span class="tag">{count} 期</span>
 </div></header>
 <main class="wrap" id="main">
 <div class="hero">
 <p class="eyebrow">每日节目单</p>
 <h1>{year} 年 {int(month)} 月</h1>
-<p class="lede">本月共 <strong>{len(rows)}</strong> 期。</p>
+<p class="lede">本月共 <strong>{count}</strong> 期，点选日历中的日期查看节目单。</p>
 </div>
-<ol class="card">{"".join(rows)}</ol>
+{_calendar_html(entries, year, month, self_path)}
 {FOOTER_HTML}
 </main>"""
     return _page_shell(f"{year} 年 {int(month)} 月新闻联播归档",
                        f"{year} 年 {int(month)} 月《新闻联播》文字版归档。",
-                       "./assets/site.css", body)
+                       _link(self_path, "assets/site.css"), body)
 
 
 def rebuild_indexes(entries):
-    """重建主页、年份页与月份页，避免单个索引膨胀到数百 KB。"""
+    """重建主页、年份页与月份页；索引页归入对应年份目录，避免根目录杂乱与单页膨胀。"""
     (REPO_ROOT / "index.html").write_text(render_index_html(entries), encoding="utf-8")
-    for year in {key[:4] for key in entries}:
-        (REPO_ROOT / f"archive-{year}.html").write_text(
+    for year in sorted({key[:4] for key in entries}):
+        (REPO_ROOT / year_index_path(year)).write_text(
             render_year_html(entries, year), encoding="utf-8")
-    for key in {key[:7] for key in entries}:
-        (REPO_ROOT / f"archive-{key}.html").write_text(
+    for key in sorted({key[:7] for key in entries}):
+        (REPO_ROOT / month_index_path(key[:4], key[5:7])).write_text(
             render_month_html(entries, key[:4], key[5:7]), encoding="utf-8")
+    # 清理历史上生成在根目录的旧索引页，避免迁移后出现重复文件
+    for old in REPO_ROOT.glob("archive-*.html"):
+        if re.fullmatch(r"archive-\d{4}(-\d{2})?\.html", old.name):
+            old.unlink()
 
 
 def extract_extra_sections(old_md):
@@ -792,11 +876,18 @@ def send_feishu(target, items, full_link):
         return {"sent": False, "ambiguous": False, "reason": "未配置 FEISHU_WEBHOOK"}
 
     cn = f"{target.year}年{target.month}月{target.day}日"
-    md = [f"**共 {len(items)} 条**"]
-    for i, it in enumerate(items, 1):
-        md.append(f"{i}. [{it['title']}]({it['url']})")
-
-    elements = [{"tag": "div", "text": {"tag": "lark_md", "content": "\n".join(md)}}]
+    weekday = WEEKDAYS[target.weekday()]
+    # 卡片分组：概览 → 节目单 → 完整视频 → 来源，以分割线分区、纯文本标题保持清爽
+    overview_md = f"{cn} · {weekday} · 共 {len(items)} 条"
+    rows_md = "\n".join(
+        f"{i:02d}. [{it['title']}]({it['url']})"
+        for i, it in enumerate(items, 1)
+    )
+    elements = [
+        {"tag": "div", "text": {"tag": "lark_md", "content": overview_md}},
+        {"tag": "hr"},
+        {"tag": "div", "text": {"tag": "lark_md", "content": rows_md}},
+    ]
     if full_link:
         elements.append({"tag": "hr"})
         # 注意: note 元素内只允许 plain_text / lark_md / img 标签,
@@ -804,9 +895,17 @@ def send_feishu(target, items, full_link):
         elements.append({
             "tag": "note",
             "elements": [
-                {"tag": "lark_md", "content": f"完整节目视频: [央视网点播页]({full_link})"},
+                {"tag": "lark_md", "content": f"[完整节目视频 · 央视网点播页]({full_link})"},
             ],
         })
+        elements.append({"tag": "hr"})
+    elements.append({
+        "tag": "note",
+        "elements": [
+            {"tag": "lark_md",
+             "content": "来源：[央视网《新闻联播》](https://tv.cctv.com/lm/xwlb/) · 由 news_daily 自动整理"},
+        ],
+    })
 
     payload = {
         "msg_type": "interactive",
@@ -814,7 +913,7 @@ def send_feishu(target, items, full_link):
             "config": {"wide_screen_mode": True},
             "header": {
                 "template": "red",
-                "title": {"tag": "plain_text", "content": f"📺 新闻联播 · {cn}"},
+                "title": {"tag": "plain_text", "content": f"新闻联播 · {cn}"},
             },
             "elements": elements,
         },

@@ -241,7 +241,7 @@ class OneMessagePerDayTests(SandboxCase):
         self.patch_push()
         self.run_main(bj(2026, 11, 30, 19, 40))
         self.assertEqual(len(self.pushes), 1)
-        self.assertEqual(self.card_title(self.pushes[0]), "📺 新闻联播 · 2026年11月30日")
+        self.assertEqual(self.card_title(self.pushes[0]), "新闻联播 · 2026年11月30日")
         self.assertTrue(self.day_file().is_file())
 
         rec = self.state()["days"]["2026-11-30"]
@@ -443,6 +443,28 @@ class TargetDateTests(SandboxCase):
         self.patch_push()
         self.run_main(bj(2026, 12, 1, 3, 31), TARGET_DATE="2026-11-28")
         self.assertEqual(self.fetch_calls[0].date(), datetime(2026, 11, 28).date())
+
+
+# ------------------------------------------------------------ 飞书卡片版式
+
+class FeishuCardLayoutTests(SandboxCase):
+    """推送卡片：红色标题 + 概览 / 节目单 / 完整视频 / 来源四段式，分割线分隔。"""
+
+    def test_card_sections_and_dividers(self):
+        self.patch_fetch([("https://tv.cctv.com/full", self.items(4))])
+        self.patch_push()
+        self.run_main(bj(2026, 11, 30, 19, 40))
+        card = self.pushes[0]["card"]
+        self.assertEqual(card["header"]["template"], "red")
+        self.assertEqual(self.card_title(self.pushes[0]), "新闻联播 · 2026年11月30日")
+        els = card["elements"]
+        self.assertEqual([e["tag"] for e in els],
+                         ["div", "hr", "div", "hr", "note", "hr", "note"])
+        self.assertEqual(els[0]["text"]["content"], "2026年11月30日 · 周一 · 共 4 条")
+        self.assertIn("01. [新闻1](https://tv.cctv.com/1)", els[2]["text"]["content"])
+        self.assertEqual(els[4]["elements"][0]["content"],
+                         "[完整节目视频 · 央视网点播页](https://tv.cctv.com/full)")
+        self.assertIn("来源：[央视网《新闻联播》]", els[6]["elements"][0]["content"])
 
 
 if __name__ == "__main__":
