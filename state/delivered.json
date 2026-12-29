@@ -538,12 +538,12 @@
     },
     "2026-12-29": {
       "status": "sent",
-      "count": 12,
+      "count": 13,
       "complete": true,
-      "fingerprint": "01380fc03d510c07",
+      "fingerprint": "59ad8bfb31ee489a",
       "at": "2026-12-29T20:14:55+08:00",
       "note": "联播已播完：整期视频已上线，12 条已稳定 122s"
     }
   },
-  "updated_at": "2026-12-29T20:14:55+08:00"
+  "updated_at": "2026-12-29T20:32:57+08:00"
 }
